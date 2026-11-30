@@ -84,7 +84,8 @@
   .chart-header { display: flex; align-items: center; justify-content: space-between;
     flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
   .chart-header h2 { margin: 0; }
-  .zoom-controls { display: flex; gap: 4px; }
+  .zoom-controls { display: flex; flex-wrap: wrap; gap: 4px; }
+  .zoom-controls button[aria-pressed="true"] { background: var(--wash); border-color: var(--accent); }
   .zoom-controls button { background: var(--page); color: var(--ink); border-color: var(--line);
     padding: 4px 8px; font-size: .8rem; }
   button:disabled { cursor: default; opacity: .45; }
@@ -438,30 +439,93 @@
     return bands;
   }
 
-  function chartBounds(traces, bands, limits) {
-    let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+  function axisCoordinate(value, log, scale) {
+    if (log) return value > 0 ? Math.log10(value) : NaN;
+    return value / scale;
+  }
+
+  function trimOutliers(values) {
+    if (values.length < 5) return values;
+    const sorted = values.slice().sort((a, b) => a - b);
+    const quartile = fraction => {
+      const rank = fraction * (sorted.length - 1);
+      const index = Math.floor(rank), weight = rank - index;
+      return (1 - weight) * sorted[index] + weight * sorted[Math.ceil(rank)];
+    };
+    const q1 = quartile(0.25), q3 = quartile(0.75);
+    const fence = 1.5 * (q3 - q1);
+    return sorted.filter(value => value >= q1 - fence && value <= q3 + fence);
+  }
+
+  function chartBounds(traces, bands, limits, view) {
+    let xmin = Infinity, xmax = -Infinity, scale = 0, hasPositive = false;
     for (const {points} of traces) {
       for (const {x, y} of points) {
         xmin = Math.min(xmin, x);
         xmax = Math.max(xmax, x);
-        ymin = Math.min(ymin, y);
-        ymax = Math.max(ymax, y);
+        scale = Math.max(scale, Math.abs(y));
+        hasPositive ||= y > 0;
       }
     }
     for (const {points} of bands) {
       for (const {low, high} of points) {
-        ymin = Math.min(ymin, low);
-        ymax = Math.max(ymax, high);
+        if (!view.trim) scale = Math.max(scale, Math.abs(low), Math.abs(high));
+        hasPositive ||= high > 0;
       }
     }
     if (limits) {
       xmin = Number.isFinite(limits.start) ? limits.start : xmin;
       xmax = Number.isFinite(limits.end) ? limits.end : xmax;
     }
-    const scale = Math.max(Math.abs(ymin), Math.abs(ymax)) || 1;
-    const low = ymin / scale, high = ymax / scale;
+    const log = view.log && hasPositive;
+    scale ||= 1;
+    let low = Infinity, high = -Infinity;
+    for (const {points} of traces) {
+      let values = points.map(point => axisCoordinate(point.y, log, scale)).filter(Number.isFinite);
+      if (view.trim) values = trimOutliers(values);
+      for (const value of values) {
+        low = Math.min(low, value);
+        high = Math.max(high, value);
+      }
+    }
+    if (!view.trim || low === Infinity) {
+      for (const {points} of bands) {
+        for (const {values} of points) {
+          for (const quantile of values) {
+            const value = axisCoordinate(quantile, log, scale);
+            if (!Number.isFinite(value)) continue;
+            low = Math.min(low, value);
+            high = Math.max(high, value);
+          }
+        }
+      }
+    }
+    if (view.trim && !log) {
+      const retained = Math.max(Math.abs(low), Math.abs(high));
+      if (retained > 0) {
+        scale *= retained;
+        low /= retained;
+        high /= retained;
+      } else {
+        scale = 1;
+      }
+    }
     const padding = (high - low) * 0.05 || 0.05;
-    return {xmin, xmax, scale, low: low - padding, high: high + padding};
+    return {xmin, xmax, scale, low: low - padding, high: high + padding, log, hasPositive};
+  }
+
+  function segments(points, visible) {
+    const groups = [];
+    let segment = [];
+    for (const point of points) {
+      if (visible(point)) segment.push(point);
+      else if (segment.length) {
+        groups.push(segment);
+        segment = [];
+      }
+    }
+    if (segment.length) groups.push(segment);
+    return groups;
   }
 
   function plotArea(svg) {
@@ -493,13 +557,24 @@
     if (right <= left || bottom <= top) return;
     svg.replaceChildren();
     svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-    const {xmin, xmax, scale, low, high} = view.bounds || bounds;
+    const {xmin, xmax, scale, low, high, log} = view.bounds || bounds;
     const span = xmax - xmin;
     const xStart = xmin + view.x * span, xSpan = view.size * span;
     const yStart = low + view.y * (high - low), ySpan = view.size * (high - low);
     const xPixel = x => xSpan === 0 ? (left + right) / 2 :
       left + (x - xStart) / xSpan * (right - left);
-    const yPixel = y => bottom - (y / scale - yStart) / ySpan * (bottom - top);
+    const axisPixel = value => {
+      const fraction = (value - yStart) / ySpan;
+      return bottom - Math.max(-1000, Math.min(1000, fraction)) * (bottom - top);
+    };
+    const yPixel = value => axisPixel(axisCoordinate(value, log, scale));
+    const plottable = value => !log || value > 0;
+    const traceVisible = value => {
+      if (!plottable(value)) return false;
+      if (!view.trim) return true;
+      const coordinate = axisCoordinate(value, log, scale);
+      return coordinate >= low && coordinate <= high;
+    };
 
     function label(value, x, y, anchor = "middle") {
       const text = svgElement("text", {x, y, "text-anchor": anchor});
@@ -507,11 +582,23 @@
       svg.append(text);
     }
     const rows = Math.max(2, Math.min(6, Math.floor((bottom - top) / 38)));
-    for (let i = 0; i <= rows; i++) {
-      const y = bottom - i / rows * (bottom - top);
+    const yTicks = [];
+    if (log) {
+      const stride = Math.max(1, Math.ceil(ySpan / rows));
+      for (let tick = Math.ceil(yStart / stride) * stride; tick <= yStart + ySpan; tick += stride) {
+        yTicks.push(tick);
+      }
+    }
+    if (yTicks.length < 2) {
+      yTicks.length = 0;
+      for (let i = 0; i <= rows; i++) yTicks.push(yStart + i / rows * ySpan);
+    }
+    for (const tick of yTicks) {
+      const y = axisPixel(tick);
+      const value = log ? 10 ** tick : tick * scale;
+      if (!Number.isFinite(value) || (log && value === 0)) continue;
       svg.append(svgElement("line", {x1: left, y1: y, x2: right, y2: y, class: "gridline"}));
-      const value = (yStart + i / rows * ySpan) * scale;
-      if (Number.isFinite(value)) label(format(value), left - 8, y + 4, "end");
+      label(format(value), left - 8, y + 4, "end");
     }
     for (const x of xTicks(xStart, xSpan, right - left)) {
       label(format(x), xPixel(x), bottom + 18);
@@ -525,42 +612,54 @@
     const lines = svgElement("g", {"clip-path": `url(#${clip})`});
     svg.append(defs, lines);
     for (const {color, points} of bands) {
-      const coordinates = (point, quantile) => `${xPixel(point.x)},${yPixel(point.values[quantile])}`;
+      const coordinates = (point, quantile) => {
+        const value = point.values[quantile];
+        return `${xPixel(point.x)},${plottable(value) ? yPixel(value) : bottom + 1}`;
+      };
       const middle = Math.floor(percentiles.length / 2);
       for (let index = 0; index < middle; index++) {
         const upper = percentiles.length - 1 - index;
-        if (points.length === 1) {
-          const {x, values} = points[0];
-          const px = xPixel(x);
-          lines.append(svgElement("line", {x1: px, x2: px, y1: yPixel(values[index]),
-            y2: yPixel(values[upper]), stroke: color, "stroke-width": 8 - index, class: "quantile-band"}));
-        } else {
-          const bottom = points.map(point => coordinates(point, index));
-          const top = [...points].reverse().map(point => coordinates(point, upper));
-          lines.append(svgElement("polygon", {points: [...bottom, ...top].join(" "),
-            fill: color, class: "quantile-band"}));
+        for (const segment of segments(points, point => plottable(point.values[upper]))) {
+          if (segment.length === 1) {
+            const [point] = segment;
+            const px = xPixel(point.x);
+            const from = point.values[index];
+            lines.append(svgElement("line", {x1: px, x2: px,
+              y1: plottable(from) ? yPixel(from) : bottom + 1, y2: yPixel(point.values[upper]),
+              stroke: color, "stroke-width": 8 - index, class: "quantile-band"}));
+          } else {
+            const lower = segment.map(point => coordinates(point, index));
+            const higher = [...segment].reverse().map(point => coordinates(point, upper));
+            lines.append(svgElement("polygon", {points: [...lower, ...higher].join(" "),
+              fill: color, class: "quantile-band"}));
+          }
         }
       }
-      if (points.length === 1) {
-        const {x, values} = points[0];
-        const px = xPixel(x), py = yPixel(values[middle]);
-        lines.append(svgElement("line", {x1: px - 4, x2: px + 4, y1: py, y2: py,
-          stroke: color, "stroke-width": 2}));
-      } else {
-        lines.append(svgElement("polyline", {points: points.map(p => coordinates(p, middle)).join(" "),
-          stroke: color, class: "quantile-median"}));
+      for (const segment of segments(points, point => plottable(point.values[middle]))) {
+        if (segment.length === 1) {
+          const [point] = segment;
+          const px = xPixel(point.x), py = yPixel(point.values[middle]);
+          lines.append(svgElement("line", {x1: px - 4, x2: px + 4, y1: py, y2: py,
+            stroke: color, "stroke-width": 2}));
+        } else {
+          lines.append(svgElement("polyline", {points: segment.map(p => coordinates(p, middle)).join(" "),
+            stroke: color, class: "quantile-median"}));
+        }
       }
     }
     for (const {points, color, dash, width} of [...traces].sort((a, b) => b.width - a.width)) {
-      if (points.length === 1) {
-        lines.append(svgElement("circle", {cx: xPixel(points[0].x), cy: yPixel(points[0].y),
-          r: width + 1, fill: color}));
-      } else {
-        lines.append(svgElement("polyline", {
-          points: points.map(p => `${xPixel(p.x).toFixed(2)},${yPixel(p.y).toFixed(2)}`).join(" "),
-          fill: "none", stroke: color, "stroke-width": width, "stroke-dasharray": dash.join(" "),
-          "stroke-linecap": "round", "stroke-linejoin": "round",
-        }));
+      for (const segment of segments(points, point => traceVisible(point.y))) {
+        if (segment.length === 1) {
+          const [point] = segment;
+          lines.append(svgElement("circle", {cx: xPixel(point.x), cy: yPixel(point.y),
+            r: width + 1, fill: color}));
+        } else {
+          lines.append(svgElement("polyline", {
+            points: segment.map(p => `${xPixel(p.x).toFixed(2)},${yPixel(p.y).toFixed(2)}`).join(" "),
+            fill: "none", stroke: color, "stroke-width": width, "stroke-dasharray": dash.join(" "),
+            "stroke-linecap": "round", "stroke-linejoin": "round",
+          }));
+        }
       }
     }
     const guide = svgElement("line", {y1: top, y2: bottom, class: "crosshair", visibility: "hidden"});
@@ -573,6 +672,7 @@
       let distance = Infinity, nearest, active;
       for (const trace of traces) {
         for (const p of trace.points) {
+          if (!traceVisible(p.y)) continue;
           const px = xPixel(p.x), py = yPixel(p.y);
           if (px < left || px > right || py < top || py > bottom) continue;
           const candidate = (x - px) ** 2 + (y - py) ** 2;
@@ -727,12 +827,18 @@
 
   const clamp = (value, maximum) => Math.max(0, Math.min(maximum, value));
 
-  function enableZoom(svg, controls, view, bounds, draw) {
+  function resetViewport(view) {
+    Object.assign(view, {x: 0, y: 0, size: 1, bounds: null});
+  }
+
+  function enableChartControls(svg, controls, view, getBounds, draw) {
+    let bounds = getBounds();
+    if (view.bounds && view.bounds.log !== bounds.log) resetViewport(view);
     const buttons = [
       ["−", "Zoom out", () => zoom(1.5)],
       ["+", "Zoom in", () => zoom(1 / 1.5)],
       ["Reset", "Reset zoom and pan", () => {
-        Object.assign(view, {x: 0, y: 0, size: 1, bounds: null});
+        resetViewport(view);
         update();
       }],
     ].map(([label, title, action]) => {
@@ -746,12 +852,33 @@
       return button;
     });
 
+    const toggles = [
+      ["Log Y", "Use a logarithmic Y axis for positive values", "log"],
+      ["Trim Y", "Fit the Y axis without outliers using each trace’s interquartile range", "trim"],
+    ].map(([label, title, key]) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.title = title;
+      button.addEventListener("click", () => {
+        view[key] = key === "log" ? !bounds.log : !view.trim;
+        resetViewport(view);
+        bounds = getBounds();
+        update();
+      });
+      controls.append(button);
+      return button;
+    });
+
     function update() {
       const zoomed = view.size < 1;
       buttons[0].disabled = buttons[2].disabled = !zoomed;
       buttons[1].disabled = view.size === 0.02;
+      toggles[0].disabled = !bounds.hasPositive;
+      toggles[0].setAttribute("aria-pressed", String(bounds.log));
+      toggles[1].setAttribute("aria-pressed", String(view.trim));
       svg.classList.toggle("zoomed", zoomed);
-      draw();
+      draw(bounds);
     }
 
     function zoom(factor, x = 0.5, y = 0.5) {
@@ -782,7 +909,7 @@
       const {left, right, top, bottom} = plotArea(svg);
       view.x = clamp(drag.startX - (event.clientX - drag.x) / (right - left) * view.size, 1 - view.size);
       view.y = clamp(drag.startY + (event.clientY - drag.y) / (bottom - top) * view.size, 1 - view.size);
-      if (frame === undefined) frame = requestAnimationFrame(() => { frame = undefined; draw(); });
+      if (frame === undefined) frame = requestAnimationFrame(() => { frame = undefined; draw(bounds); });
     });
     svg.addEventListener("lostpointercapture", () => {
       drag = null;
@@ -834,7 +961,7 @@
       heading.className = "chart-header";
       const controls = document.createElement("div");
       controls.className = "zoom-controls";
-      controls.setAttribute("aria-label", `Zoom controls for ${title.textContent}`);
+      controls.setAttribute("aria-label", `Chart controls for ${title.textContent}`);
       heading.append(title, controls);
       const svg = svgElement("svg", {role: "img", "aria-label": `${title.textContent} by ${scope}`});
       const output = document.createElement("output");
@@ -842,14 +969,14 @@
       card.append(heading, svg, output);
       charts.append(card);
       const viewKey = JSON.stringify([scope, metric]);
-      if (!chartViews.has(viewKey)) chartViews.set(viewKey, {x: 0, y: 0, size: 1, bounds: null});
+      if (!chartViews.has(viewKey)) chartViews.set(viewKey, {x: 0, y: 0, size: 1, bounds: null, log: false, trim: false});
       const view = chartViews.get(viewKey);
       const bands = !spread.disabled && spread.checked ? epochBands(traces) : [];
-      const bounds = chartBounds(traces, bands, limits);
       const clip = `plot-clip-${++clipId}`;
       const xLabel = scope === "step" ? "Optimizer update" : "Epoch";
-      enableZoom(svg, controls, view, bounds, () =>
-        drawChart(svg, traces, bands, output, xLabel, view, bounds, clip));
+      enableChartControls(svg, controls, view,
+        () => chartBounds(traces, bands, limits, view),
+        bounds => drawChart(svg, traces, bands, output, xLabel, view, bounds, clip));
     }
     showStatus();
   }
@@ -1024,8 +1151,8 @@
       rangeEnd.value = end;
       settings.end = end === Number(rangeEnd.max) ? null : end;
     }
-    for (const key of chartViews.keys()) {
-      if (JSON.parse(key)[0] === scope) chartViews.delete(key);
+    for (const [key, view] of chartViews) {
+      if (JSON.parse(key)[0] === scope) resetViewport(view);
     }
     if (rangeFrame === undefined) {
       rangeFrame = requestAnimationFrame(() => { rangeFrame = undefined; render(); });

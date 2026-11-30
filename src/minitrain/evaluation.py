@@ -12,8 +12,9 @@ import torch
 
 from ._registry import Registry
 from ._types import Metrics, OptionMapping, Options, PathInput
-from .datasets.api import SPLITS, make_dataset
+from .datasets.api import SPLITS
 from .datasets.api import data_root as resolve_data_root
+from .datasets.api import make_dataset
 from .models.api import load_model
 from .models.weights import read_checkpoint
 from .recipes.io import read_recipe, resolve_path

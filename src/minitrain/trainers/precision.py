@@ -6,8 +6,9 @@ from contextlib import nullcontext
 from typing import ContextManager
 
 import torch
-from torch import Tensor, nn
+from torch import Tensor
 from torch import distributed as dist
+from torch import nn
 from torch.optim import Optimizer
 
 from .._types import OptionMapping, Options

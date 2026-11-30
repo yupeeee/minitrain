@@ -9,8 +9,9 @@ from pathlib import Path
 from typing import Any
 
 import torch
-from torch import Tensor, nn
+from torch import Tensor
 from torch import distributed as dist
+from torch import nn
 from torch.utils.data import DataLoader
 
 from .._types import Metrics, OptionMapping, Options

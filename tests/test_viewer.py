@@ -139,6 +139,22 @@ class ViewerHTTPTests(unittest.TestCase):
                     )
                     connection.request("GET", "/last.ckpt")
                     self.assertEqual(connection.getresponse().status, 404)
+                    for host in ("LOCALHOST:16006", "localhost.:16006", "[::1]:16006"):
+                        with self.subTest(host=host):
+                            connection.request(
+                                "GET", "/api/runs", headers={"Host": host}
+                            )
+                            response = connection.getresponse()
+                            self.assertEqual(response.status, 200)
+                            self.assertEqual(
+                                json.loads(response.read()), {"runs": ["."]}
+                            )
+                    connection.request("GET", "/", headers={"Host": "example.test"})
+                    response = connection.getresponse()
+                    self.assertEqual(response.status, 403)
+                    self.assertIn(
+                        "SSH port forward", json.loads(response.read())["error"]
+                    )
                 finally:
                     connection.close()
                     server.shutdown()

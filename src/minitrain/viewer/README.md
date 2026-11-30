@@ -24,6 +24,10 @@ Use the **Step / Epoch** switch and drag the range handles to choose the
 visible interval. Both views start at full range. The design bar controls
 the theme, palette, and plots per row. Zoom into any chart with **+** or
 **−**, drag to pan, and select **Reset** to restore the selected range.
+**Log Y** uses a base-10 axis for positive values. **Trim Y** fits the
+axis around the bulk of each trace using the interquartile range and
+hides points outside the resulting view. Toggle either button again
+to turn it off.
 
 Choose an **Auto-refresh** interval or click **Refresh now** in the toolbar.
 The default interval is two seconds.
@@ -48,4 +52,6 @@ from your workstation through the login node.
 ssh -J user@login.example -L 6006:127.0.0.1:6006 user@compute-node
 ```
 
-Then open `http://127.0.0.1:6006` locally.
+Then open `http://127.0.0.1:6006` on your workstation. In VS Code
+Remote, forward port `6006` from the node running the viewer and open the
+**Forwarded Address** in the Ports tab.

@@ -55,8 +55,17 @@ class ViewerHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         host = self.headers.get("Host", "")
-        if not re.fullmatch(r"(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?", host):
-            self._json({"error": "Use the printed loopback URL"}, 403)
+        if not re.fullmatch(
+            r"(?:127\.0\.0\.1|localhost\.?|\[::1\])(?::[0-9]{1,5})?",
+            host,
+            re.IGNORECASE,
+        ):
+            self._json(
+                {
+                    "error": "Open the loopback URL or the local address from your SSH port forward"
+                },
+                403,
+            )
             return
         try:
             url = urlsplit(self.path)
