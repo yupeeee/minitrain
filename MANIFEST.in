@@ -1,0 +1,3 @@
+include logo/minitrain-logo-black.svg
+include logo/minitrain-logo-white.svg
+recursive-include src/minitrain README.md

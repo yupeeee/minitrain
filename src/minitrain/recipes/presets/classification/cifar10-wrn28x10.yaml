@@ -1,0 +1,51 @@
+dataset: cifar10
+model:
+  name: resnet
+  blocks:
+  - 4
+  - 4
+  - 4
+  widen_factor: 10
+  preactivation: true
+  dropout: 0.3
+trainer:
+  epochs: 200
+  task: classification
+  batch_size: 128
+  loader:
+    eval_batch_size: 256
+    train_workers: 2
+    eval_workers: 2
+    train_transform:
+      crop_padding: 4
+      horizontal_flip: true
+      mean:
+      - 0.491373
+      - 0.482353
+      - 0.446667
+      std:
+      - 0.247059
+      - 0.243529
+      - 0.261569
+    eval_transform:
+      mean:
+      - 0.491373
+      - 0.482353
+      - 0.446667
+      std:
+      - 0.247059
+      - 0.243529
+      - 0.261569
+    validation_fraction: 0.1
+  optimizer:
+    lr: 0.1
+    momentum: 0.9
+    nesterov: true
+    weight_decay: 0.0005
+    name: sgd
+  scheduler:
+    name: step
+    step_size: 60
+    gamma: 0.2
+runtime:
+  run_dir: outputs/cifar10-wrn28x10

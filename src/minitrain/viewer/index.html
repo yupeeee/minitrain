@@ -1,0 +1,1145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>minitrain</title>
+<style>
+  :root {
+    color-scheme: light dark; font: 16px system-ui, sans-serif;
+    --page: #f6f7fc; --panel: #fff; --ink: #23213b; --muted: #5d6079;
+    --line: #e1e3ef; --accent: #573bc3; --accent-ink: #fff; --wash: #eeebff;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #151424; --panel: #1d1d31; --ink: #f1efff; --muted: #b5b4cd;
+    --line: #373651; --accent: #bfb0ff; --accent-ink: #25164e; --wash: #2b2549;
+  }
+  :root[data-theme="contrast"] {
+    color-scheme: dark;
+    --page: #000; --panel: #000; --ink: #fff; --muted: #fff;
+    --line: #b6b6b6; --accent: #ffec4f; --accent-ink: #000; --wash: #222;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); }
+  main { max-width: 1600px; margin: auto; padding: clamp(16px, 3vw, 44px); }
+  .layout { display: grid; grid-template-columns: minmax(175px, 230px) minmax(0, 1fr);
+    align-items: start; gap: 20px; }
+  aside { position: sticky; top: 16px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 16px; padding: 16px; max-height: calc(100dvh - 32px); overflow-y: auto; }
+  aside section + section { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+  #runs, #metrics { display: grid; gap: 4px; max-height: 34vh; overflow: auto; }
+  aside label { align-items: start; padding: 6px 4px; font-weight: 500;
+    overflow-wrap: anywhere; cursor: pointer; }
+  aside .bulk-toggle {
+    justify-content: space-between; align-items: center; margin: 6px 0;
+    padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--wash); color: var(--ink); font-size: .8rem; font-weight: 700;
+  }
+  aside .bulk-toggle:hover { border-color: var(--accent); border-radius: 8px; }
+  aside .bulk-toggle input { order: 1; margin: 0; }
+  aside .bulk-toggle[hidden] { display: none; }
+  #splits { display: flex; flex-wrap: wrap; gap: 0 8px; }
+  #splits:not(:empty) { margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  aside label:hover { background: var(--wash); border-radius: 6px; }
+  aside input { accent-color: var(--accent); flex: none; margin: 3px 2px 0; }
+  @media (max-width: 680px) {
+    .layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    aside { position: static; max-height: none; }
+    #runs, #metrics { max-height: 25vh; }
+  }
+  header, article {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+  }
+  .dashboard { min-width: 0; container-type: inline-size; }
+  .toolbar { display: grid; grid-template-columns: minmax(0, 1fr);
+    align-items: end; gap: 12px; padding: 14px 16px; }
+  .toolbar label { display: grid; align-items: start; gap: 5px; }
+  .toolbar select, .toolbar button { width: 100%; max-width: none; min-width: 0;
+    height: 2.4rem; font-size: .875rem; }
+  @container (min-width: 310px) {
+    .toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #refresh { grid-column: span 2; }
+  }
+  @container (min-width: 450px) {
+    .toolbar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .refresh-interval { grid-column: span 2; }
+    #refresh { grid-column: auto; }
+  }
+  @container (min-width: 740px) {
+    .toolbar { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .refresh-interval { grid-column: auto; }
+  }
+  label { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted);
+    font-size: .875rem; font-weight: 600; }
+  button, select { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+    background: var(--page); color: var(--ink); font: inherit; max-width: min(70vw, 380px); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  button { background: var(--accent); color: var(--accent-ink); border-color: transparent;
+    cursor: pointer; font-size: .875rem; font-weight: 650; }
+  button:hover { filter: brightness(.93); }
+  select:disabled { opacity: .55; }
+  #status { color: var(--muted); margin: 14px 2px; min-height: 1.4em; font-size: .875rem; }
+  #charts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .chart-header { display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .chart-header h2 { margin: 0; }
+  .zoom-controls { display: flex; gap: 4px; }
+  .zoom-controls button { background: var(--page); color: var(--ink); border-color: var(--line);
+    padding: 4px 8px; font-size: .8rem; }
+  button:disabled { cursor: default; opacity: .45; }
+  #spread { accent-color: var(--accent); }
+  svg.zoomed { touch-action: none; cursor: grab; }
+  svg.dragging { cursor: grabbing; }
+  .scope-selector { display: flex; align-items: center; gap: 8px;
+    margin: 0 4px 8px; font-size: .875rem; color: var(--muted); }
+  .scope-selector strong { font-weight: 650; }
+  .scope-selector:has([aria-checked="false"]) #step-label,
+  .scope-selector:has([aria-checked="true"]) #epoch-label { color: var(--ink); }
+  #scope-toggle { position: relative; width: 42px; height: 24px; flex: none; padding: 0;
+    border-radius: 20px; }
+  #scope-toggle::after { content: ""; position: absolute; top: 3px; left: 3px;
+    width: 16px; height: 16px; border-radius: 50%; background: var(--accent-ink);
+    transition: transform .16s ease; }
+  #scope-toggle[aria-checked="true"]::after { transform: translateX(18px); }
+  @media (prefers-reduced-motion: reduce) { #scope-toggle::after { transition: none; } }
+  #range-controls { margin: 0 4px 4px; }
+  #range-controls output { margin: 0; padding: 0; min-height: 0; background: none; }
+  .range-track { position: relative; height: 30px; }
+  .range-track::before {
+    content: ""; position: absolute; inset: 12px 8px; border-radius: 20px;
+    background: linear-gradient(to right, var(--line) 0 var(--from),
+      var(--accent) var(--from) var(--to), var(--line) var(--to) 100%);
+  }
+  .range-track input { appearance: none; position: absolute; inset: 0; width: 100%;
+    margin: 0; background: transparent; pointer-events: none; }
+  .range-track input:focus { z-index: 2; }
+  .range-track input::-webkit-slider-thumb { appearance: none; width: 17px; height: 17px;
+    border: 2px solid var(--panel); border-radius: 50%; background: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent); cursor: ew-resize; pointer-events: auto; }
+  .range-track input::-moz-range-thumb { width: 13px; height: 13px;
+    border: 2px solid var(--panel); border-radius: 50%; background: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent); cursor: ew-resize; pointer-events: auto; }
+  .range-track.overlap #range-start { transform: translateY(-5px); }
+  .range-track.overlap #range-end { transform: translateY(5px); }
+  svg .quantile-band { fill-opacity: .14; stroke-opacity: .27; }
+  svg .quantile-median { fill: none; stroke-width: 1.4; stroke-dasharray: 2 3; }
+  article { min-width: 0; padding: 16px; }
+  h2 { font-size: 1.1rem; margin: 0 0 10px; overflow-wrap: anywhere; }
+  output { font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }
+  .run-key { display: inline-block; flex: none; width: 10px; height: 10px;
+    margin-top: .32em; border-radius: 50%; }
+  svg.split-key { flex: none; width: 20px; height: 8px; margin-top: .43em;
+    aspect-ratio: auto; color: var(--muted); }
+  svg { display: block; width: 100%; height: auto; aspect-ratio: var(--plot-ratio, 2); margin-top: 12px; }
+  svg.brand { width: 72px; height: auto; aspect-ratio: auto; margin: 0 auto 14px;
+    color: var(--ink); }
+  svg text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  svg .gridline { stroke: var(--line); }
+  svg .crosshair { stroke: var(--muted); stroke-dasharray: 3 3; pointer-events: none; }
+  output { display: block; min-height: 2.2em; padding: 5px 8px; margin-top: 4px;
+    border-radius: 6px; background: var(--wash); font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<main>
+  <div class="layout">
+    <aside aria-label="Chart selection">
+      <svg class="brand" role="img" aria-label="minitrain" xmlns="http://www.w3.org/2000/svg" width="426" height="647" viewBox="-17 -17 426 647">
+      <g fill="currentColor">
+      <path fill-rule="evenodd" d="M271.45 448.71 C268.67 447.49 265.12 445.49 263.56 444.25 C262.01 443.01 260.16 442.00 259.47 442.00 C255.63 442.00 244.06 421.86 242.58 412.62 C241.12 403.47 240.92 395.87 241.98 390.00 C243.63 380.90 247.90 367.88 250.02 365.50 C251.01 364.40 252.49 361.93 253.32 360.00 C254.15 358.07 257.34 353.81 260.42 350.51 C265.21 345.38 266.27 344.69 267.82 345.66 C269.25 346.55 270.14 346.40 272.07 344.92 C274.05 343.39 274.18 343.04 272.75 343.02 C267.02 342.95 275.20 336.65 285.09 333.53 C294.23 330.64 296.53 330.50 303.50 332.36 C311.16 334.41 317.00 337.77 322.63 343.39 C331.70 352.43 335.91 364.12 336.11 380.83 C336.18 386.70 335.73 392.77 335.12 394.32 C334.50 395.86 334.00 397.96 334.00 398.98 C334.00 399.99 332.13 405.64 329.85 411.52 C326.90 419.15 324.60 423.39 321.85 426.28 C319.73 428.50 318.00 430.84 318.00 431.47 C318.00 433.30 305.12 445.00 303.10 445.00 C302.09 445.00 300.20 445.83 298.88 446.84 C292.74 451.58 280.00 452.45 271.45 448.71 Z M296.79 410.09 C305.21 405.76 309.93 397.74 310.62 386.59 C311.08 379.17 310.89 378.05 308.31 373.00 C305.79 368.07 304.96 367.31 300.27 365.63 L295.04 363.77 290.27 366.24 C284.69 369.13 278.69 376.46 276.48 383.07 C274.02 390.45 276.40 403.36 280.98 407.49 C286.12 412.12 291.22 412.96 296.79 410.09 Z M133.50 434.91 C124.70 434.44 115.03 433.79 112.00 433.46 C106.36 432.85 82.33 431.94 64.50 431.66 C59.00 431.57 53.92 431.12 53.20 430.66 C52.48 430.19 49.73 430.34 46.96 431.01 C42.76 432.02 41.19 431.93 36.42 430.43 C31.82 428.99 30.23 428.88 27.58 429.83 C25.81 430.48 23.71 431.00 22.91 431.00 C20.28 431.00 9.00 424.94 9.00 423.53 C9.00 422.76 8.19 421.88 7.21 421.57 C6.12 421.22 4.94 419.22 4.21 416.49 C3.14 412.49 3.23 411.57 5.00 408.26 C6.10 406.21 7.00 403.11 7.00 401.39 C7.00 396.42 11.74 387.12 15.36 384.99 C17.09 383.97 19.28 382.37 20.22 381.43 C21.17 380.48 24.47 378.86 27.56 377.81 C30.64 376.77 34.87 374.84 36.96 373.52 C39.05 372.21 42.27 370.49 44.13 369.72 C49.52 367.46 50.51 365.68 48.37 362.05 C47.38 360.37 46.03 359.00 45.37 359.00 C44.06 359.00 34.00 346.82 34.00 345.24 C34.00 344.71 33.04 343.05 31.88 341.57 C30.71 340.08 29.76 337.66 29.78 336.18 C29.80 334.71 28.96 332.01 27.91 330.19 C26.86 328.37 26.00 326.11 26.00 325.17 C26.00 324.22 25.21 322.33 24.25 320.97 C21.40 316.95 18.28 301.48 17.35 286.76 C16.70 276.44 18.04 266.23 20.58 262.29 C21.36 261.07 22.00 259.04 22.01 257.79 C22.02 256.53 23.07 253.25 24.34 250.50 C25.62 247.75 26.97 244.27 27.35 242.77 C27.72 241.27 29.31 238.57 30.88 236.77 C32.44 234.97 34.43 232.12 35.29 230.44 C37.86 225.42 49.76 211.24 60.01 200.99 C68.69 192.31 70.76 190.82 81.92 185.20 C88.70 181.79 94.98 178.99 95.87 178.99 C96.77 178.98 100.35 178.08 103.84 176.99 C107.33 175.89 111.43 175.00 112.96 175.00 C115.44 175.00 115.79 174.57 116.26 171.07 C116.55 168.91 116.45 161.37 116.03 154.32 C115.60 147.27 115.48 140.93 115.74 140.24 C116.44 138.41 114.29 136.22 111.11 135.52 C109.59 135.19 106.11 132.78 103.37 130.16 C98.53 125.55 98.39 125.25 98.62 120.23 C98.90 114.15 100.43 111.63 106.23 107.74 C109.93 105.25 111.08 104.96 115.14 105.52 C118.46 105.98 120.67 105.71 122.85 104.58 C126.49 102.69 129.23 102.59 133.62 104.18 C136.32 105.16 137.53 105.07 140.69 103.65 C143.01 102.61 148.22 101.74 154.00 101.43 C167.74 100.69 167.11 100.68 184.00 102.38 C192.53 103.24 200.95 103.95 202.72 103.97 C205.03 103.99 206.91 104.98 209.43 107.50 C211.36 109.43 213.39 111.00 213.94 111.00 C217.51 111.00 218.77 120.32 215.68 123.86 C214.89 124.76 213.94 126.47 213.58 127.67 C213.21 128.86 211.59 130.30 209.96 130.86 C208.33 131.43 207.00 132.33 207.00 132.87 C207.00 133.41 205.43 134.36 203.50 135.00 C201.58 135.64 199.96 136.46 199.92 136.83 C199.87 137.20 199.65 138.62 199.43 140.00 C198.91 143.14 197.59 167.65 197.54 175.00 L197.50 180.50 204.00 181.24 C219.14 182.97 226.84 184.29 232.25 186.09 C235.42 187.14 239.08 188.00 240.38 188.00 C241.69 188.00 244.27 188.63 246.13 189.40 C247.98 190.17 253.10 191.35 257.50 192.02 C261.90 192.69 266.85 193.69 268.50 194.24 C270.15 194.79 273.30 195.58 275.50 196.01 C279.24 196.72 285.18 198.36 301.07 203.06 C304.68 204.13 308.67 205.00 309.92 205.00 C311.17 205.00 313.39 205.84 314.85 206.87 C316.31 207.90 318.62 209.08 320.00 209.50 C322.83 210.37 334.00 221.62 334.00 223.60 C334.00 224.31 334.98 226.55 336.19 228.59 C339.24 233.77 340.15 240.74 340.48 261.46 C340.73 277.95 340.91 279.47 342.63 280.09 C343.66 280.47 348.10 281.77 352.50 283.00 C356.90 284.22 362.30 285.80 364.50 286.52 C366.70 287.23 369.62 288.06 371.00 288.36 C372.38 288.67 376.75 292.01 380.71 295.79 C388.94 303.64 388.11 300.14 388.10 327.00 C388.08 364.50 387.65 372.26 385.42 375.74 C383.04 379.43 375.41 384.95 372.64 384.98 C371.62 384.99 367.01 386.15 362.40 387.56 C357.78 388.97 352.31 389.98 350.25 389.81 L346.50 389.50 346.84 379.97 C347.18 370.53 345.88 363.17 342.53 355.50 C341.81 353.85 340.90 351.38 340.50 350.00 C339.14 345.32 331.67 334.51 326.66 330.00 C318.53 322.67 313.55 320.23 301.05 317.45 C284.06 313.68 267.45 319.91 251.16 336.17 C247.96 339.36 240.67 350.24 236.88 357.46 C232.48 365.87 230.28 372.83 228.00 385.60 C225.76 398.09 226.29 407.01 229.89 417.66 C230.96 420.85 231.63 423.80 231.36 424.22 C231.10 424.65 229.79 425.00 228.44 425.00 C227.10 425.00 220.72 426.17 214.25 427.61 C199.96 430.79 189.40 432.26 181.75 432.14 C178.58 432.09 174.76 432.58 173.25 433.22 C171.74 433.86 167.80 434.47 164.50 434.57 C161.20 434.68 156.47 434.99 154.00 435.26 C151.53 435.53 142.30 435.37 133.50 434.91 Z M193.61 348.83 C195.31 347.00 198.24 343.30 200.11 340.61 C201.97 337.91 204.96 333.64 206.73 331.11 C211.22 324.72 217.50 310.06 219.86 300.50 C223.50 285.71 224.02 281.55 223.54 270.77 C222.77 253.41 218.27 239.51 208.32 223.70 C204.42 217.50 190.77 204.49 185.28 201.73 C182.65 200.41 179.60 198.83 178.50 198.23 C175.83 196.75 166.76 193.91 166.28 194.39 C166.07 194.60 169.35 197.63 173.57 201.12 C177.79 204.62 183.07 210.18 185.29 213.49 C187.52 216.79 190.38 220.77 191.67 222.33 C192.95 223.88 194.00 226.07 194.00 227.18 C194.00 228.30 195.09 230.51 196.42 232.09 C200.72 237.19 205.75 253.32 207.79 268.50 C209.42 280.67 208.50 296.68 205.17 314.00 C203.45 322.98 192.48 346.70 188.54 349.97 C187.69 350.67 187.00 351.88 187.00 352.66 C187.00 354.61 189.66 353.07 193.61 348.83 Z M250.39 302.75 C253.68 297.12 258.14 283.74 258.83 277.50 C260.38 263.34 258.87 251.92 253.93 240.50 C252.98 238.30 252.05 236.00 251.85 235.39 C250.90 232.42 244.25 223.07 241.90 221.39 C240.43 220.35 236.83 217.54 233.90 215.15 C228.61 210.83 225.80 210.95 229.76 215.32 C232.37 218.20 239.00 228.77 239.00 230.04 C239.00 230.59 240.30 234.30 241.88 238.27 C245.57 247.52 247.65 254.84 248.93 263.00 C250.20 271.17 249.64 296.93 248.13 299.76 C247.03 301.82 246.55 307.00 247.46 307.00 C247.71 307.00 249.03 305.09 250.39 302.75 Z M111.08 303.90 C123.24 299.91 128.21 296.33 134.10 287.32 C138.09 281.22 140.89 272.62 140.96 266.27 C141.03 259.88 137.03 250.44 131.73 244.49 C125.41 237.40 118.31 233.97 108.50 233.27 C102.33 232.84 100.92 233.09 96.60 235.39 C93.91 236.83 90.91 238.00 89.93 238.00 C88.96 238.00 85.00 241.47 81.13 245.70 C74.95 252.48 73.79 254.39 71.49 261.61 C69.10 269.12 68.97 270.36 69.98 276.16 C72.97 293.51 85.18 304.46 103.08 305.87 C103.96 305.94 107.56 305.05 111.08 303.90 Z M171.64 123.22 C177.75 123.03 178.76 122.75 178.64 121.25 C178.54 119.97 179.37 119.42 181.75 119.19 C189.59 118.43 182.53 116.03 172.40 116.01 C169.59 116.00 165.82 115.48 164.02 114.86 C161.53 113.99 158.26 114.01 150.62 114.92 C133.69 116.93 132.00 117.20 132.00 117.89 C132.00 118.25 133.73 119.67 135.84 121.03 C139.41 123.32 140.56 123.50 152.09 123.47 C158.92 123.45 167.71 123.34 171.64 123.22 Z M168.61 87.42 C167.62 84.84 167.89 82.57 170.01 75.70 C172.70 67.00 182.67 51.87 187.87 48.58 C190.05 47.21 192.13 45.59 192.50 45.00 C194.06 42.47 212.68 32.42 220.00 30.14 C225.59 28.41 237.97 28.41 242.29 30.15 C245.46 31.42 247.10 31.48 252.29 30.50 C260.23 29.00 266.00 27.09 266.00 25.96 C266.00 25.47 265.05 24.56 263.89 23.94 C261.85 22.85 259.01 23.02 254.25 24.52 C250.38 25.74 251.62 22.80 257.25 17.37 C260.14 14.58 263.85 11.40 265.50 10.29 C270.37 7.03 279.56 4.05 286.87 3.38 C293.22 2.79 294.18 2.98 301.09 6.22 C307.30 9.14 309.02 10.50 311.71 14.67 C315.44 20.47 317.32 27.68 316.42 32.85 C314.64 43.19 303.74 58.04 294.96 62.10 C293.06 62.98 288.96 64.92 285.86 66.42 C278.99 69.72 268.56 72.07 260.50 72.11 C250.33 72.18 237.56 70.26 233.29 68.03 C230.07 66.36 228.75 66.15 226.57 66.97 C225.09 67.54 221.72 68.00 219.09 68.00 C216.46 68.00 211.65 68.89 208.41 69.98 C205.16 71.06 201.82 71.96 201.00 71.98 C199.22 72.01 184.19 79.59 181.92 81.60 C181.05 82.37 179.99 83.00 179.55 83.00 C179.12 83.00 177.23 84.35 175.35 86.00 C171.53 89.35 169.51 89.77 168.61 87.42 Z"/>
+      <path d="M20.39 528.92 23.51 525.56Q29.94 518.67 35.03 518.67Q42.74 518.67 45.31 530.35Q54.71 518.67 61.18 518.67Q72.84 518.67 72.84 545.20V602.47L77.15 604.76V611.08H55.72V604.76L59.58 602.47V548.93Q59.58 540.89 58.09 536.39Q56.60 531.89 53.57 531.89Q50.17 531.89 46.23 535.91Q46.68 539.93 46.68 545.20V602.47L51.00 604.76V611.08H29.57V604.76L33.42 602.47V548.93Q33.42 540.89 31.93 536.39Q30.44 531.89 27.41 531.89Q24.38 531.89 20.48 535.62V602.47L24.43 604.76V611.08H3.00V604.76L7.22 602.47V529.68L3.00 527.38V521.06H19.75ZM99.87 602.47 104.59 604.76V611.08H81.93V604.76L86.61 602.47V529.68L82.20 527.38V521.06H99.87ZM86.15 489.65Q86.15 483.43 88.23 479.21Q90.32 475.00 93.21 475.00Q96.15 475.00 98.19 479.26Q100.23 483.52 100.23 489.65Q100.23 495.69 98.22 500.04Q96.20 504.40 93.21 504.40Q90.28 504.40 88.21 500.14Q86.15 495.88 86.15 489.65ZM126.99 528.92 130.11 525.56Q136.53 518.67 141.67 518.67Q153.60 518.67 153.60 545.20V602.47L157.91 604.76V611.08H136.48V604.76L140.34 602.47V548.93Q140.34 540.89 138.71 536.39Q137.08 531.89 134.05 531.89Q130.57 531.89 127.08 535.14V602.47L131.02 604.76V611.08H109.60V604.76L113.82 602.47V529.68L109.60 527.38V521.06H126.34ZM180.44 602.47 185.17 604.76V611.08H162.50V604.76L167.18 602.47V529.68L162.78 527.38V521.06H180.44ZM166.72 489.65Q166.72 483.43 168.81 479.21Q170.90 475.00 173.79 475.00Q176.73 475.00 178.77 479.26Q180.81 483.52 180.81 489.65Q180.81 495.69 178.79 500.04Q176.77 504.40 173.79 504.40Q170.85 504.40 168.79 500.14Q166.72 495.88 166.72 489.65ZM207.75 613.00Q201.55 613.00 198.18 607.16Q194.81 601.32 194.81 590.30V531.02H189.16V524.80L195.82 521.06L201.19 500.67H208.07V521.06H217.15V531.02H208.07V588.58Q208.07 594.80 209.31 597.96Q210.55 601.12 212.57 601.12Q215.00 601.12 218.53 599.59V607.73Q217.15 609.74 213.83 611.37Q210.50 613.00 207.75 613.00ZM241.20 539.74Q246.15 528.25 250.08 523.22Q254.00 518.19 257.26 518.19H259.74V551.04H257.17L254.46 538.97Q251.57 538.97 247.90 541.61Q244.23 544.24 241.43 547.78V602.47L248.36 604.76V611.08H222.57V604.76L228.17 602.47V529.68L222.57 527.38V521.06H240.69ZM287.91 519.05Q304.11 519.05 304.11 543.95V602.47L308.42 604.76V611.08H292.55L291.54 604.19Q287.96 609.27 285.07 611.13Q282.18 613.00 279.24 613.00Q265.89 613.00 265.89 586.19Q265.89 576.03 267.86 569.95Q269.83 563.87 273.55 560.95Q277.27 558.03 285.25 557.65L290.85 557.36V544.24Q290.85 527.96 284.47 527.96Q280.62 527.96 275.84 532.94L274.10 544.14H271.07V522.40Q278.00 520.20 281.26 519.63Q284.52 519.05 287.91 519.05ZM290.85 565.88 286.99 566.17Q282.54 566.55 280.82 571.05Q279.10 575.56 279.10 585.61Q279.10 593.75 280.48 597.58Q281.85 601.41 284.06 601.41Q287.18 601.41 290.85 598.06ZM330.95 602.47 335.68 604.76V611.08H313.01V604.76L317.69 602.47V529.68L313.29 527.38V521.06H330.95ZM317.23 489.65Q317.23 483.43 319.32 479.21Q321.41 475.00 324.30 475.00Q327.24 475.00 329.28 479.26Q331.32 483.52 331.32 489.65Q331.32 495.69 329.30 500.04Q327.28 504.40 324.30 504.40Q321.36 504.40 319.30 500.14Q317.23 495.88 317.23 489.65ZM358.07 528.92 361.19 525.56Q367.62 518.67 372.76 518.67Q384.69 518.67 384.69 545.20V602.47L389.00 604.76V611.08H367.57V604.76L371.43 602.47V548.93Q371.43 540.89 369.80 536.39Q368.17 531.89 365.14 531.89Q361.65 531.89 358.16 535.14V602.47L362.11 604.76V611.08H340.68V604.76L344.90 602.47V529.68L340.68 527.38V521.06H357.43Z"/>
+      </g>
+      </svg>
+      <section aria-labelledby="runs-heading">
+        <h2 id="runs-heading">Runs</h2>
+        <label class="bulk-toggle" hidden><input id="all-runs" type="checkbox"> All runs</label>
+        <div id="runs"></div>
+      </section>
+      <section aria-labelledby="view-heading">
+        <h2 id="view-heading">View</h2>
+        <div class="scope-selector">
+          <strong id="step-label">Step</strong>
+          <button id="scope-toggle" type="button" role="switch" aria-label="Epoch view" aria-checked="false"></button>
+          <strong id="epoch-label">Epoch</strong>
+        </div>
+        <div id="range-controls">
+          <output id="range-values" for="range-start range-end" aria-live="off"></output>
+          <div class="range-track" id="range-track">
+            <input id="range-start" type="range" min="0" max="0" step="1" aria-label="Range start">
+            <input id="range-end" type="range" min="0" max="0" step="1" aria-label="Range end">
+          </div>
+        </div>
+        <label title="Bands: p0–p100, p6.68–p93.32, p15.87–p84.13, p30.85–p69.15. Dotted line: median.">
+          <input id="spread" type="checkbox"> Quantiles
+        </label>
+      </section>
+      <section aria-labelledby="metrics-heading">
+        <h2 id="metrics-heading">Metrics</h2>
+        <label class="bulk-toggle" hidden><input id="all-splits" type="checkbox"> All splits</label>
+        <div id="splits" role="group" aria-label="Splits across all metrics"></div>
+        <label class="bulk-toggle" hidden><input id="all-metrics" type="checkbox"> All metrics</label>
+        <div id="metrics"></div>
+      </section>
+    </aside>
+    <div class="dashboard">
+      <header class="toolbar" aria-label="Chart toolbar">
+        <label>Theme <select id="theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+          <option value="contrast">High contrast</option>
+        </select></label>
+        <label>Palette <select id="palette">
+          <option value="iris">Iris</option>
+          <option value="tableau">Tableau</option>
+          <option value="okabe">Okabe</option>
+          <option value="nordic">Nordic</option>
+          <option value="sunset">Sunset</option>
+          <option value="matcha">Matcha</option>
+          <option value="electric">Electric</option>
+          <option value="viridis">Viridis</option>
+          <option value="solarized">Solarized</option>
+          <option value="lagoon">Lagoon</option>
+          <option value="ember">Ember</option>
+          <option value="sakura">Sakura</option>
+          <option value="clay">Clay</option>
+          <option value="synthwave">Synthwave</option>
+          <option value="orchard">Orchard</option>
+        </select></label>
+        <label>Plots per row <select id="columns">
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3" selected>3</option>
+          <option value="4">4</option>
+        </select></label>
+        <label class="refresh-interval">Auto-refresh <select id="interval">
+          <option value="0">Paused</option>
+          <option value="1">Every second</option>
+          <option value="2" selected>Every 2 seconds</option>
+          <option value="5">Every 5 seconds</option>
+          <option value="10">Every 10 seconds</option>
+          <option value="30">Every 30 seconds</option>
+          <option value="60">Every minute</option>
+        </select></label>
+        <button id="refresh" type="button">Refresh now</button>
+      </header>
+      <p id="status" role="status">Waiting for a run to write metrics.jsonl…</p>
+      <section id="charts" aria-label="Metric charts"></section>
+    </div>
+  </div>
+</main>
+<script>
+  "use strict";
+
+  const runList = document.querySelector("#runs");
+  const metricList = document.querySelector("#metrics");
+  const splitList = document.querySelector("#splits");
+  const allRuns = document.querySelector("#all-runs");
+  const allSplits = document.querySelector("#all-splits");
+  const allMetrics = document.querySelector("#all-metrics");
+  const scopeToggle = document.querySelector("#scope-toggle");
+  let scope = "step";
+  const rangeTrack = document.querySelector("#range-track");
+  const rangeValues = document.querySelector("#range-values");
+  const rangeStart = document.querySelector("#range-start");
+  const rangeEnd = document.querySelector("#range-end");
+  const rangeSettings = {
+    step: {start: null, end: null},
+    epoch: {start: null, end: null},
+  };
+  const interval = document.querySelector("#interval");
+  const refresh = document.querySelector("#refresh");
+  const theme = document.querySelector("#theme");
+  const palette = document.querySelector("#palette");
+  const columns = document.querySelector("#columns");
+  const spread = document.querySelector("#spread");
+  const status = document.querySelector("#status");
+  const charts = document.querySelector("#charts");
+  const dashes = [[], [7, 4], [3, 3], [8, 3, 2, 3]];
+  const selected = new Map();
+  const runSlots = new Map();
+  const runKeys = new Map();
+  let runColor;
+  const hiddenMetrics = {step: new Set(), epoch: new Set()};
+  const hiddenSplits = new Set();
+  let listedMetrics = null, listedSplits = [];
+  const metricTitles = new Map();
+  const chartViews = new Map();
+  let clipId = 0, activeDrag = false, deferredRender = false;
+  let available = [], selectNewRuns = true, manualScope = false, checked = null, error = "";
+
+  function newRun() {
+    return {
+      cursor: {offset: 0, identity: ""},
+      metrics: {step: new Map(), epoch: new Map()},
+      epochSpread: new Map(),
+      domains: {step: [Infinity, -Infinity], epoch: [Infinity, -Infinity]},
+      loading: true,
+      error: "",
+    };
+  }
+
+  function addPoint(series, x, y) {
+    const point = {x, y};
+    const buckets = series.buckets;
+    let bucket = buckets.at(-1);
+    if (!bucket || bucket.count === series.width) {
+      buckets.push({first: point, low: point, high: point, last: point, count: 1});
+    } else {
+      if (y < bucket.low.y) bucket.low = point;
+      if (y > bucket.high.y) bucket.high = point;
+      bucket.last = point;
+      bucket.count++;
+    }
+    // Merge adjacent buckets while keeping their endpoints and extrema.
+    if (buckets.length === 1024) {
+      for (let i = 0; i < buckets.length; i += 2) {
+        const a = buckets[i], b = buckets[i + 1];
+        buckets[i / 2] = {
+          first: a.first, last: b.last, count: a.count + b.count,
+          low: a.low.y <= b.low.y ? a.low : b.low,
+          high: a.high.y >= b.high.y ? a.high : b.high,
+        };
+      }
+      buckets.length /= 2;
+      series.width *= 2;
+    }
+  }
+
+  function extendDomain(state, mode, x) {
+    const domain = state.domains[mode];
+    domain[0] = Math.min(domain[0], x);
+    domain[1] = Math.max(domain[1], x);
+  }
+
+  function seriesFor(state, mode, key, group) {
+    const metrics = state.metrics[mode];
+    if (!metrics.has(key)) metrics.set(key, new Map());
+    const traces = metrics.get(key);
+    if (!traces.has(group)) traces.set(group, {buckets: [], width: 1});
+    return traces.get(group);
+  }
+
+  function collect(state, event) {
+    if (event.scope !== "step" && event.scope !== "epoch") return;
+    const isStep = event.scope === "step";
+    const x = isStep ? event.update : event.epoch;
+    if (!Number.isSafeInteger(x) || typeof event.split !== "string" || !event.metrics) return;
+    extendDomain(state, event.scope, x);
+    function record(name, group, value) {
+      if (!Number.isFinite(value)) return;
+      const key = JSON.stringify([name, event.split]);
+      addPoint(seriesFor(state, event.scope, key, group), x, value);
+      if (!isStep || !Number.isSafeInteger(event.epoch)) return;
+      recordSpread(state, key, group, event.epoch, value);
+      if (name === "lr") {
+        // Keep the last recorded rate for each group and epoch.
+        const series = seriesFor(state, "epoch", key, group);
+        if (series.latest && series.latest.x !== event.epoch) {
+          addPoint(series, series.latest.x, series.latest.y);
+        }
+        series.latest = {x: event.epoch, y: value};
+        extendDomain(state, "epoch", event.epoch);
+      }
+    }
+    for (const [name, value] of Object.entries(event.metrics)) {
+      if (name === "lr" && Array.isArray(value)) {
+        value.forEach((rate, i) => record(name, i + 1, rate));
+      } else {
+        record(name, 0, value);
+      }
+    }
+  }
+
+  function format(value) {
+    if (value === 0) return "0";
+    if (Math.abs(value) < 0.001 || Math.abs(value) >= 1e6) return value.toExponential(3);
+    return Number(value.toPrecision(6)).toString();
+  }
+
+  function svgElement(name, attrs = {}) {
+    const element = document.createElementNS("http://www.w3.org/2000/svg", name);
+    for (const [key, value] of Object.entries(attrs)) element.setAttribute(key, value);
+    return element;
+  }
+
+  const percentiles = [0, 6.68, 15.87, 30.85, 50, 69.15, 84.13, 93.32, 100];
+  const reservoirSize = 256;
+
+  function quantileValues(bin) {
+    if (bin.quantiles) return bin.quantiles;
+    const ordered = [...bin.samples].sort((a, b) => a - b);
+    bin.quantiles = percentiles.map(p => {
+      if (p === 0) return bin.low;
+      if (p === 100) return bin.high;
+      const rank = p / 100 * (ordered.length - 1);
+      const left = Math.floor(rank), right = Math.ceil(rank);
+      const weight = rank - left;
+      return (1 - weight) * ordered[left] + weight * ordered[right];
+    });
+    return bin.quantiles;
+  }
+
+  function recordSpread(state, key, group, epoch, value) {
+    if (!state.epochSpread.has(key)) state.epochSpread.set(key, new Map());
+    const series = state.epochSpread.get(key);
+    if (!series.has(group)) series.set(group, {bins: new Map(), active: null});
+    const spread = series.get(group);
+    const {bins} = spread;
+    if (!bins.has(epoch)) {
+      if (spread.active) {
+        quantileValues(spread.active);
+        delete spread.active.samples;
+      }
+      spread.active = {x: epoch, low: value, high: value, count: 0, random: 0x9e3779b9, samples: []};
+      bins.set(epoch, spread.active);
+    }
+    const bin = bins.get(epoch);
+    if (bin !== spread.active) return;
+    bin.low = Math.min(bin.low, value);
+    bin.high = Math.max(bin.high, value);
+    bin.count++;
+    if (bin.samples.length < reservoirSize) {
+      bin.samples.push(value);
+    } else {
+      // Keep a deterministic uniform sample so unfinished epochs use bounded memory.
+      bin.random ^= bin.random << 13;
+      bin.random ^= bin.random >>> 17;
+      bin.random ^= bin.random << 5;
+      const index = Math.floor((bin.random >>> 0) / 2 ** 32 * bin.count);
+      if (index < reservoirSize) bin.samples[index] = value;
+    }
+    bin.quantiles = null;
+    if (bins.size > 4096) {
+      // Preserve the epochs available in the compacted history and the current epoch.
+      const trace = state.metrics.epoch.get(key)?.get(group);
+      const kept = new Set(trace ? tracePoints(trace).map(p => p.x) : []);
+      for (const past of bins.keys()) {
+        if (past < epoch && !kept.has(past)) bins.delete(past);
+      }
+    }
+  }
+
+  function epochBands(traces) {
+    const bands = [];
+    for (const {points, spreadByEpoch, color} of traces) {
+      let segment = [];
+      for (const x of new Set(points.map(point => point.x))) {
+        const bin = spreadByEpoch?.get(x);
+        if (bin?.count > 1) segment.push({x, low: bin.low, high: bin.high, values: quantileValues(bin)});
+        else if (segment.length) {
+          bands.push({color, points: segment});
+          segment = [];
+        }
+      }
+      if (segment.length) bands.push({color, points: segment});
+    }
+    return bands;
+  }
+
+  function chartBounds(traces, bands, limits) {
+    let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+    for (const {points} of traces) {
+      for (const {x, y} of points) {
+        xmin = Math.min(xmin, x);
+        xmax = Math.max(xmax, x);
+        ymin = Math.min(ymin, y);
+        ymax = Math.max(ymax, y);
+      }
+    }
+    for (const {points} of bands) {
+      for (const {low, high} of points) {
+        ymin = Math.min(ymin, low);
+        ymax = Math.max(ymax, high);
+      }
+    }
+    if (limits) {
+      xmin = Number.isFinite(limits.start) ? limits.start : xmin;
+      xmax = Number.isFinite(limits.end) ? limits.end : xmax;
+    }
+    const scale = Math.max(Math.abs(ymin), Math.abs(ymax)) || 1;
+    const low = ymin / scale, high = ymax / scale;
+    const padding = (high - low) * 0.05 || 0.05;
+    return {xmin, xmax, scale, low: low - padding, high: high + padding};
+  }
+
+  function plotArea(svg) {
+    const {width, height} = svg.getBoundingClientRect();
+    return {width, height, left: 69, right: width - 20, top: 15, bottom: height - 44};
+  }
+
+  function xTicks(start, span, width) {
+    if (span === 0) return [start];
+    const target = Math.max(1, Math.floor(width / 65));
+    const raw = Math.max(1, span / target);
+    const magnitude = 10 ** Math.floor(Math.log10(raw));
+    const unit = [1, 2, 2.5, 5, 10].find(value => value * magnitude >= raw);
+    const stride = Math.ceil(unit * magnitude);
+    const ticks = [];
+    for (let tick = Math.ceil(start / stride) * stride; tick <= start + span; tick += stride) {
+      ticks.push(tick);
+      if (tick + stride <= tick) break;
+    }
+    if (!ticks.length) {
+      const middle = Math.round(start + span / 2);
+      if (middle >= start && middle <= start + span) ticks.push(middle);
+    }
+    return ticks;
+  }
+
+  function drawChart(svg, traces, bands, output, xLabel, view, bounds, clip) {
+    const {width, height, left, right, top, bottom} = plotArea(svg);
+    if (right <= left || bottom <= top) return;
+    svg.replaceChildren();
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    const {xmin, xmax, scale, low, high} = view.bounds || bounds;
+    const span = xmax - xmin;
+    const xStart = xmin + view.x * span, xSpan = view.size * span;
+    const yStart = low + view.y * (high - low), ySpan = view.size * (high - low);
+    const xPixel = x => xSpan === 0 ? (left + right) / 2 :
+      left + (x - xStart) / xSpan * (right - left);
+    const yPixel = y => bottom - (y / scale - yStart) / ySpan * (bottom - top);
+
+    function label(value, x, y, anchor = "middle") {
+      const text = svgElement("text", {x, y, "text-anchor": anchor});
+      text.textContent = value;
+      svg.append(text);
+    }
+    const rows = Math.max(2, Math.min(6, Math.floor((bottom - top) / 38)));
+    for (let i = 0; i <= rows; i++) {
+      const y = bottom - i / rows * (bottom - top);
+      svg.append(svgElement("line", {x1: left, y1: y, x2: right, y2: y, class: "gridline"}));
+      const value = (yStart + i / rows * ySpan) * scale;
+      if (Number.isFinite(value)) label(format(value), left - 8, y + 4, "end");
+    }
+    for (const x of xTicks(xStart, xSpan, right - left)) {
+      label(format(x), xPixel(x), bottom + 18);
+    }
+    label(xLabel, (left + right) / 2, bottom + 36);
+
+    const defs = svgElement("defs");
+    const clipPath = svgElement("clipPath", {id: clip});
+    clipPath.append(svgElement("rect", {x: left, y: top, width: right - left, height: bottom - top}));
+    defs.append(clipPath);
+    const lines = svgElement("g", {"clip-path": `url(#${clip})`});
+    svg.append(defs, lines);
+    for (const {color, points} of bands) {
+      const coordinates = (point, quantile) => `${xPixel(point.x)},${yPixel(point.values[quantile])}`;
+      const middle = Math.floor(percentiles.length / 2);
+      for (let index = 0; index < middle; index++) {
+        const upper = percentiles.length - 1 - index;
+        if (points.length === 1) {
+          const {x, values} = points[0];
+          const px = xPixel(x);
+          lines.append(svgElement("line", {x1: px, x2: px, y1: yPixel(values[index]),
+            y2: yPixel(values[upper]), stroke: color, "stroke-width": 8 - index, class: "quantile-band"}));
+        } else {
+          const bottom = points.map(point => coordinates(point, index));
+          const top = [...points].reverse().map(point => coordinates(point, upper));
+          lines.append(svgElement("polygon", {points: [...bottom, ...top].join(" "),
+            fill: color, class: "quantile-band"}));
+        }
+      }
+      if (points.length === 1) {
+        const {x, values} = points[0];
+        const px = xPixel(x), py = yPixel(values[middle]);
+        lines.append(svgElement("line", {x1: px - 4, x2: px + 4, y1: py, y2: py,
+          stroke: color, "stroke-width": 2}));
+      } else {
+        lines.append(svgElement("polyline", {points: points.map(p => coordinates(p, middle)).join(" "),
+          stroke: color, class: "quantile-median"}));
+      }
+    }
+    for (const {points, color, dash, width} of [...traces].sort((a, b) => b.width - a.width)) {
+      if (points.length === 1) {
+        lines.append(svgElement("circle", {cx: xPixel(points[0].x), cy: yPixel(points[0].y),
+          r: width + 1, fill: color}));
+      } else {
+        lines.append(svgElement("polyline", {
+          points: points.map(p => `${xPixel(p.x).toFixed(2)},${yPixel(p.y).toFixed(2)}`).join(" "),
+          fill: "none", stroke: color, "stroke-width": width, "stroke-dasharray": dash.join(" "),
+          "stroke-linecap": "round", "stroke-linejoin": "round",
+        }));
+      }
+    }
+    const guide = svgElement("line", {y1: top, y2: bottom, class: "crosshair", visibility: "hidden"});
+    const dot = svgElement("circle", {r: 4, visibility: "hidden", "pointer-events": "none"});
+    svg.append(guide, dot);
+    svg.onpointermove = event => {
+      if (activeDrag) return;
+      const rect = svg.getBoundingClientRect();
+      const x = event.clientX - rect.left, y = event.clientY - rect.top;
+      let distance = Infinity, nearest, active;
+      for (const trace of traces) {
+        for (const p of trace.points) {
+          const px = xPixel(p.x), py = yPixel(p.y);
+          if (px < left || px > right || py < top || py > bottom) continue;
+          const candidate = (x - px) ** 2 + (y - py) ** 2;
+          if (candidate < distance) {
+            distance = candidate;
+            nearest = p;
+            active = trace;
+          }
+        }
+      }
+      if (!nearest || x < left || x > right || y < top || y > bottom) {
+        svg.onpointerleave();
+        return;
+      }
+      const px = xPixel(nearest.x);
+      guide.setAttribute("x1", px);
+      guide.setAttribute("x2", px);
+      dot.setAttribute("cx", px);
+      dot.setAttribute("cy", yPixel(nearest.y));
+      dot.setAttribute("fill", active.color);
+      guide.setAttribute("visibility", "visible");
+      dot.setAttribute("visibility", "visible");
+      output.textContent = `${active.label} · ${xLabel} ${nearest.x} · ${format(nearest.y)}`;
+    };
+    svg.onpointerleave = () => {
+      guide.setAttribute("visibility", "hidden");
+      dot.setAttribute("visibility", "hidden");
+      output.textContent = "";
+    };
+  }
+
+  function tracePoints(series) {
+    const points = series.buckets.flatMap(bucket =>
+      [...new Set([bucket.first, bucket.low, bucket.high, bucket.last])]
+        .sort((a, b) => a.x - b.x));
+    if (series.latest) points.push(series.latest);
+    return points;
+  }
+
+  function runLabel(id) {
+    return id === "." ? "Current directory" : id;
+  }
+
+  function splitLabel(split) {
+    return split === "validation" ? "val" : split;
+  }
+
+  function splitOrder(split) {
+    const order = ["train", "validation", "test"].indexOf(split);
+    return order < 0 ? 3 : order;
+  }
+
+  function splitKey(split) {
+    const svg = svgElement("svg", {class: "split-key", viewBox: "0 0 20 8", "aria-hidden": "true"});
+    svg.append(svgElement("line", {x1: 0, x2: 20, y1: 4, y2: 4, stroke: "currentColor",
+      "stroke-width": 2, "stroke-dasharray": dashes[splitOrder(split)].join(" ")}));
+    return svg;
+  }
+
+  function checkbox(text, onChange, key) {
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.addEventListener("change", () => onChange(box.checked));
+    label.append(box);
+    if (key) label.append(key);
+    label.append(text);
+    return {label, box};
+  }
+
+  function syncChecks(master, list, keys, visible) {
+    let checked = 0;
+    keys.forEach((key, index) => {
+      const box = list.children[index].firstElementChild;
+      box.checked = visible(key);
+      if (box.checked) checked++;
+    });
+    master.parentElement.hidden = keys.length < 2;
+    master.checked = keys.length > 0 && checked === keys.length;
+    master.indeterminate = checked > 0 && checked < keys.length;
+  }
+
+  function setVisibility(hidden, keys, visible) {
+    for (const key of keys) {
+      if (visible) hidden.delete(key);
+      else hidden.add(key);
+    }
+    render();
+  }
+
+  function updateMetrics() {
+    const mode = scope;
+    const keys = new Set();
+    for (const state of selected.values()) {
+      for (const key of state.metrics[mode].keys()) keys.add(key);
+    }
+    const ordered = [...keys].sort();
+    const signature = JSON.stringify([mode, ordered]);
+    if (listedMetrics === signature) return;
+    listedMetrics = signature;
+    metricList.replaceChildren();
+    splitList.replaceChildren();
+    metricTitles.clear();
+    const metrics = new Map();
+    const splits = new Set();
+    for (const key of ordered) {
+      const [metric, split] = JSON.parse(key);
+      if (!metrics.has(metric)) metrics.set(metric, []);
+      metrics.get(metric).push(split);
+      splits.add(split);
+    }
+
+    listedSplits = [...splits].sort((a, b) => splitOrder(a) - splitOrder(b) || a.localeCompare(b));
+    for (const split of listedSplits) {
+      const {label} = checkbox(splitLabel(split),
+        visible => setVisibility(hiddenSplits, [split], visible), splitKey(split));
+      splitList.append(label);
+    }
+    for (const [metric, metricSplits] of metrics) {
+      const title = metricSplits.length === 1 ? `${metric}/${splitLabel(metricSplits[0])}` : metric;
+      metricTitles.set(metric, title);
+      const {label} = checkbox(title, visible => setVisibility(hiddenMetrics[mode], [metric], visible));
+      metricList.append(label);
+    }
+  }
+
+  function compareCharts(limits) {
+    const panels = new Map();
+    available.forEach(id => {
+      const state = selected.get(id);
+      if (!state) return;
+      for (const [key, series] of state.metrics[scope]) {
+        const [metric, split] = JSON.parse(key);
+        if (hiddenMetrics[scope].has(metric) || hiddenSplits.has(split)) continue;
+        for (const [group, values] of series) {
+          let points = tracePoints(values);
+          if (limits) points = points.filter(p => p.x >= limits.start && p.x <= limits.end);
+          if (!points.length) continue;
+          if (!panels.has(metric)) panels.set(metric, []);
+          const seriesLabel = `${runLabel(id)} · ${splitLabel(split)}`;
+          const label = group ? `${seriesLabel} · group ${group}` : seriesLabel;
+          const color = runColor(runSlots.get(id));
+          const dash = dashes[splitOrder(split)];
+          const width = 2 + Math.min(5, Math.max(0, group - 1)) * .6;
+          const spreadByEpoch = state.epochSpread.get(key)?.get(group)?.bins;
+          panels.get(metric).push({label, points, color, dash, width, spreadByEpoch});
+        }
+      }
+    });
+    return panels;
+  }
+
+  const clamp = (value, maximum) => Math.max(0, Math.min(maximum, value));
+
+  function enableZoom(svg, controls, view, bounds, draw) {
+    const buttons = [
+      ["−", "Zoom out", () => zoom(1.5)],
+      ["+", "Zoom in", () => zoom(1 / 1.5)],
+      ["Reset", "Reset zoom and pan", () => {
+        Object.assign(view, {x: 0, y: 0, size: 1, bounds: null});
+        update();
+      }],
+    ].map(([label, title, action]) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.title = title;
+      button.setAttribute("aria-label", title);
+      button.addEventListener("click", action);
+      controls.append(button);
+      return button;
+    });
+
+    function update() {
+      const zoomed = view.size < 1;
+      buttons[0].disabled = buttons[2].disabled = !zoomed;
+      buttons[1].disabled = view.size === 0.02;
+      svg.classList.toggle("zoomed", zoomed);
+      draw();
+    }
+
+    function zoom(factor, x = 0.5, y = 0.5) {
+      const size = Math.max(0.02, Math.min(1, view.size * factor));
+      view.x = clamp(view.x + x * (view.size - size), 1 - size);
+      view.y = clamp(view.y + y * (view.size - size), 1 - size);
+      view.size = size;
+      view.bounds = size === 1 ? null : view.bounds || bounds;
+      update();
+    }
+
+    let drag, frame;
+    svg.addEventListener("pointerdown", event => {
+      if (view.size === 1 || event.button !== 0 || activeDrag) return;
+      const {left, top, right, bottom} = plotArea(svg);
+      const {left: pageX, top: pageY} = svg.getBoundingClientRect();
+      const x = event.clientX - pageX, y = event.clientY - pageY;
+      if (x < left || x > right || y < top || y > bottom) return;
+      event.preventDefault();
+      svg.onpointerleave();
+      drag = {id: event.pointerId, x: event.clientX, y: event.clientY, startX: view.x, startY: view.y};
+      activeDrag = true;
+      svg.classList.add("dragging");
+      svg.setPointerCapture(event.pointerId);
+    });
+    svg.addEventListener("pointermove", event => {
+      if (!drag || event.pointerId !== drag.id) return;
+      const {left, right, top, bottom} = plotArea(svg);
+      view.x = clamp(drag.startX - (event.clientX - drag.x) / (right - left) * view.size, 1 - view.size);
+      view.y = clamp(drag.startY + (event.clientY - drag.y) / (bottom - top) * view.size, 1 - view.size);
+      if (frame === undefined) frame = requestAnimationFrame(() => { frame = undefined; draw(); });
+    });
+    svg.addEventListener("lostpointercapture", () => {
+      drag = null;
+      activeDrag = false;
+      svg.classList.remove("dragging");
+      if (deferredRender) render();
+    });
+    svg.addEventListener("wheel", event => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      const {left, right, top, bottom} = plotArea(svg);
+      if (right <= left || bottom <= top) return;
+      const rect = svg.getBoundingClientRect();
+      const x = (event.clientX - rect.left - left) / (right - left);
+      const y = (bottom - event.clientY + rect.top) / (bottom - top);
+      if (x < 0 || x > 1 || y < 0 || y > 1) return;
+      event.preventDefault();
+      zoom(event.deltaY < 0 ? 1 / 1.25 : 1.25, x, y);
+    }, {passive: false});
+    update();
+  }
+
+  function render() {
+    if (activeDrag) {
+      deferredRender = true;
+      return;
+    }
+    deferredRender = false;
+    charts.replaceChildren();
+    updateMetrics();
+    syncChecks(allRuns, runList, available, id => selected.has(id));
+    syncChecks(allSplits, splitList, listedSplits, split => !hiddenSplits.has(split));
+    syncChecks(allMetrics, metricList, [...metricTitles.keys()], metric => !hiddenMetrics[scope].has(metric));
+    const width = charts.clientWidth;
+    const fit = Math.max(1, Math.floor((width + 16) / 285));
+    const perRow = Math.min(fit, Number(columns.value));
+    const ratios = [width < 650 ? 2.15 : 3, 2, 1.75, 1.618];
+    charts.style.gridTemplateColumns = `repeat(${perRow}, minmax(0, 1fr))`;
+    charts.style.setProperty("--plot-ratio", ratios[perRow - 1]);
+    scopeToggle.setAttribute("aria-checked", scope === "epoch" ? "true" : "false");
+    const limits = updateSlider(rangeSettings[scope]);
+    spread.disabled = scope !== "epoch";
+    const panels = [...compareCharts(limits)].sort(([a], [b]) => a.localeCompare(b));
+    for (const [metric, traces] of panels) {
+      const card = document.createElement("article");
+      const title = document.createElement("h2");
+      title.textContent = metricTitles.get(metric);
+      if (metric === "lr" && scope === "epoch") title.title = "Last logged rate in each epoch";
+      const heading = document.createElement("div");
+      heading.className = "chart-header";
+      const controls = document.createElement("div");
+      controls.className = "zoom-controls";
+      controls.setAttribute("aria-label", `Zoom controls for ${title.textContent}`);
+      heading.append(title, controls);
+      const svg = svgElement("svg", {role: "img", "aria-label": `${title.textContent} by ${scope}`});
+      const output = document.createElement("output");
+      output.setAttribute("aria-live", "off");
+      card.append(heading, svg, output);
+      charts.append(card);
+      const viewKey = JSON.stringify([scope, metric]);
+      if (!chartViews.has(viewKey)) chartViews.set(viewKey, {x: 0, y: 0, size: 1, bounds: null});
+      const view = chartViews.get(viewKey);
+      const bands = !spread.disabled && spread.checked ? epochBands(traces) : [];
+      const bounds = chartBounds(traces, bands, limits);
+      const clip = `plot-clip-${++clipId}`;
+      const xLabel = scope === "step" ? "Optimizer update" : "Epoch";
+      enableZoom(svg, controls, view, bounds, () =>
+        drawChart(svg, traces, bands, output, xLabel, view, bounds, clip));
+    }
+    showStatus();
+  }
+
+  function showStatus() {
+    const states = [...selected.values()];
+    const runError = states.find(state => state.error)?.error;
+    if (error || runError) status.textContent = error || runError;
+    else if (!available.length) status.textContent = "Waiting for a run to write metrics.jsonl…";
+    else if (!states.length) status.textContent = "Select runs to compare their metrics.";
+    else if (states.some(state => state.loading)) status.textContent = "Reading log history…";
+    else if (!states.some(state => state.metrics.step.size || state.metrics.epoch.size)) status.textContent = "Waiting for metric records…";
+    else if (metricTitles.size && [...metricTitles.keys()].every(metric => hiddenMetrics[scope].has(metric))) {
+      status.textContent = "Select metrics to show their plots.";
+    } else if (splitList.childElementCount && [...splitList.children].every(label => !label.firstElementChild.checked)) {
+      status.textContent = "Select a split to show its traces.";
+    } else if (!charts.childElementCount) status.textContent = `No ${scope} metrics in this view.`;
+    else if (checked) status.textContent = `Last refreshed at ${checked.toLocaleTimeString()}`;
+  }
+
+  async function request(path) {
+    const response = await fetch(path);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Could not read training logs");
+    return data;
+  }
+
+  function setRunsVisible(ids, visible) {
+    for (const id of ids) {
+      if (!visible) selected.delete(id);
+      else if (!selected.has(id)) selected.set(id, newRun());
+    }
+    selectNewRuns = available.every(id => selected.has(id));
+    render();
+    refreshNow();
+  }
+
+  allRuns.addEventListener("change", () => setRunsVisible(available, allRuns.checked));
+  allSplits.addEventListener("change", () => setVisibility(hiddenSplits, listedSplits, allSplits.checked));
+  allMetrics.addEventListener("change", () =>
+    setVisibility(hiddenMetrics[scope], metricTitles.keys(), allMetrics.checked));
+
+  function updateRuns(runs) {
+    if (JSON.stringify(available) === JSON.stringify(runs)) return false;
+    const previous = new Set(available);
+    const current = new Set(runs);
+    available = runs;
+    for (const id of selected.keys()) {
+      if (!current.has(id)) selected.delete(id);
+    }
+    if (selectNewRuns) {
+      for (const id of runs) {
+        if (!previous.has(id)) selected.set(id, newRun());
+      }
+    }
+    runList.replaceChildren();
+    runKeys.clear();
+    for (const id of runs) {
+      if (!runSlots.has(id)) runSlots.set(id, runSlots.size);
+      const key = document.createElement("span");
+      key.className = "run-key";
+      key.setAttribute("aria-hidden", "true");
+      runKeys.set(id, key);
+      const {label} = checkbox(runLabel(id), checked => setRunsVisible([id], checked), key);
+      runList.append(label);
+    }
+    updateRunKeys();
+    return true;
+  }
+
+  async function readRun(id, state) {
+    try {
+      const query = new URLSearchParams({run: id, ...state.cursor});
+      const page = await request(`/api/events?${query}`);
+      if (selected.get(id) !== state) return false;
+      if (page.reset) Object.assign(state, newRun());
+      page.events.forEach(event => collect(state, event));
+      state.cursor = {offset: page.offset, identity: page.identity};
+      state.loading = page.more;
+      state.error = "";
+      return page.events.length > 0 || page.reset;
+    } catch (failure) {
+      if (selected.get(id) === state) {
+        state.loading = false;
+        state.error = `${runLabel(id)}: ${failure.message}`;
+      }
+      return false;
+    }
+  }
+
+  let pollTimer, inFlight = false, refreshRequested = false;
+  async function poll(discover = true) {
+    inFlight = true;
+    try {
+      const changed = discover && updateRuns((await request("/api/runs")).runs);
+      const pending = [...selected].filter(([, state]) => discover || state.loading);
+      const updates = await Promise.all(pending.map(([id, state]) => readRun(id, state)));
+      checked = new Date();
+      error = "";
+      const states = [...selected.values()];
+      const previousScope = scope;
+      if (!manualScope) {
+        scope = states.some(state => state.metrics.step.size) ||
+          !states.some(state => state.metrics.epoch.size) ? "step" : "epoch";
+      }
+      if (changed || updates.some(Boolean) || scope !== previousScope) render();
+      else showStatus();
+    } catch (failure) {
+      error = failure.message;
+      showStatus();
+    } finally {
+      inFlight = false;
+      if (refreshRequested) {
+        refreshRequested = false;
+        pollTimer = setTimeout(poll, 0);
+      } else if ([...selected.values()].some(state => state.loading && !error)) {
+        pollTimer = setTimeout(() => poll(false), 30);
+      } else if (Number(interval.value)) {
+        pollTimer = setTimeout(poll, Number(interval.value) * 1000);
+      }
+    }
+  }
+
+  function refreshNow() {
+    clearTimeout(pollTimer);
+    if (inFlight) refreshRequested = true;
+    else poll();
+  }
+
+  scopeToggle.addEventListener("click", () => {
+    manualScope = true;
+    scope = scope === "step" ? "epoch" : "step";
+    render();
+  });
+  function updateSlider(settings) {
+    let minimum = Infinity, maximum = -Infinity;
+    for (const state of selected.values()) {
+      const [first, last] = state.domains[scope];
+      minimum = Math.min(minimum, first);
+      maximum = Math.max(maximum, last);
+    }
+    const ready = minimum <= maximum;
+    if (!ready) minimum = maximum = 0;
+    const bound = value => Math.max(minimum, Math.min(maximum, value));
+    const start = bound(settings.start ?? minimum);
+    const end = bound(settings.end ?? maximum);
+    for (const input of [rangeStart, rangeEnd]) {
+      input.min = minimum;
+      input.max = maximum;
+      input.disabled = minimum === maximum;
+    }
+    rangeStart.value = start;
+    rangeEnd.value = end;
+    const percent = value => maximum === minimum ? 0 : 100 * (value - minimum) / (maximum - minimum);
+    rangeTrack.style.setProperty("--from", `${percent(start)}%`);
+    rangeTrack.style.setProperty("--to", `${percent(end)}%`);
+    rangeTrack.classList.toggle("overlap", start === end);
+    const unit = scope === "step" ? "Steps" : "Epochs";
+    rangeValues.textContent = ready ? `${unit} ${start}–${end}` : `No ${unit.toLowerCase()} recorded`;
+    return ready && (settings.start !== null || settings.end !== null) ? {start, end} : null;
+  }
+
+  let rangeFrame;
+  function updateRange(event) {
+    const settings = rangeSettings[scope];
+    if (event.target === rangeStart) {
+      const start = Math.min(rangeStart.valueAsNumber, rangeEnd.valueAsNumber);
+      rangeStart.value = start;
+      settings.start = start === Number(rangeStart.min) ? null : start;
+    } else {
+      const end = Math.max(rangeStart.valueAsNumber, rangeEnd.valueAsNumber);
+      rangeEnd.value = end;
+      settings.end = end === Number(rangeEnd.max) ? null : end;
+    }
+    for (const key of chartViews.keys()) {
+      if (JSON.parse(key)[0] === scope) chartViews.delete(key);
+    }
+    if (rangeFrame === undefined) {
+      rangeFrame = requestAnimationFrame(() => { rangeFrame = undefined; render(); });
+    }
+  }
+  rangeStart.addEventListener("input", updateRange);
+  rangeEnd.addEventListener("input", updateRange);
+  rangeTrack.addEventListener("pointerdown", event => {
+    if (event.target !== rangeTrack || rangeStart.disabled) return;
+    const {width, left} = rangeTrack.getBoundingClientRect();
+    const fraction = clamp((event.clientX - left - 8) / (width - 16), 1);
+    const first = Number(rangeStart.min), last = Number(rangeStart.max);
+    const value = Math.round(first + fraction * (last - first));
+    const handle = Math.abs(value - rangeStart.valueAsNumber) <= Math.abs(value - rangeEnd.valueAsNumber) ?
+      rangeStart : rangeEnd;
+    handle.value = value;
+    handle.focus();
+    updateRange({target: handle});
+  });
+  interval.addEventListener("change", refreshNow);
+  refresh.addEventListener("click", refreshNow);
+  const colorScheme = window.matchMedia("(prefers-color-scheme: dark)");
+  const palettes = {
+    iris: {hues: [252, 44, 163, 9, 309, 204], saturation: 66},
+    tableau: {hues: [211, 27, 351, 164, 105, 270], saturation: 64},
+    okabe: {hues: [203, 39, 163, 2, 314, 77], saturation: 79},
+    nordic: {hues: [210, 39, 153, 351, 266, 94], saturation: 43},
+    sunset: {hues: [16, 195, 312, 65, 247, 133], saturation: 74},
+    matcha: {hues: [91, 322, 191, 24, 268, 143], saturation: 55},
+    electric: {hues: [276, 82, 183, 328, 231, 29], saturation: 84},
+    viridis: {hues: [266, 55, 171, 220, 112, 326], saturation: 62},
+    solarized: {hues: [193, 42, 327, 107, 250, 356], saturation: 67},
+    lagoon: {hues: [182, 54, 290, 132, 232, 350], saturation: 66},
+    ember: {hues: [8, 194, 53, 296, 126, 235], saturation: 74},
+    sakura: {hues: [336, 154, 24, 263, 191, 79], saturation: 61},
+    clay: {hues: [23, 208, 335, 113, 258, 63], saturation: 51},
+    synthwave: {hues: [292, 119, 41, 339, 230, 184], saturation: 81},
+    orchard: {hues: [127, 306, 45, 222, 174, 355], saturation: 58},
+  };
+
+  function luminance(hue, saturation, lightness) {
+    const s = saturation / 100, l = lightness / 100;
+    function linearChannel(offset) {
+      const k = (offset + hue / 30) % 12;
+      const channel = l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    }
+    return 0.2126 * linearChannel(0) + 0.7152 * linearChannel(8) + 0.0722 * linearChannel(4);
+  }
+
+  function traceColor(hue, saturation, lightness, background, dark) {
+    const target = dark ? (background + 0.05) * 3 - 0.05 : (background + 0.05) / 3 - 0.05;
+    let value = luminance(hue, saturation, lightness);
+    while (dark ? value < target : value > target) {
+      lightness += dark ? 1 : -1;
+      value = luminance(hue, saturation, lightness);
+    }
+    return `hsl(${hue} ${saturation}% ${lightness}%)`;
+  }
+
+  function updateRunKeys() {
+    for (const [id, key] of runKeys) key.style.backgroundColor = runColor(runSlots.get(id));
+  }
+
+  function applyTheme() {
+    const mode = theme.value === "system" ? (colorScheme.matches ? "dark" : "light") : theme.value;
+    const dark = mode !== "light", contrast = mode === "contrast";
+    const {hues, saturation} = palettes[palette.value];
+    const hue = hues[0];
+    const hsl = (h, s, l) => `hsl(${h} ${s}% ${l}%)`;
+    const accent = hsl(hue, contrast ? 96 : saturation, contrast ? 82 : dark ? 75 : 30);
+    const panelSaturation = dark ? 22 : 30;
+    const panelLightness = contrast ? 4 : dark ? 13 : 100;
+    const background = luminance(hue, panelSaturation, panelLightness);
+    const lightness = contrast ? [81, 69, 86, 74, 83, 72] :
+      dark ? [73, 64, 79, 67, 75, 63] : [39, 43, 34, 42, 36, 41];
+    const traceCache = new Map();
+    runColor = index => {
+      if (!traceCache.has(index)) {
+        const slot = index % hues.length, turn = Math.floor(index / hues.length);
+        const traceHue = (hues[slot] + turn * 31) % 360;
+        traceCache.set(index, traceColor(traceHue, contrast ? 94 : saturation,
+          lightness[slot], background, dark));
+      }
+      return traceCache.get(index);
+    };
+    const root = document.documentElement;
+    root.dataset.theme = mode;
+    const tokens = {
+      page: hsl(hue, dark ? 24 : 38, contrast ? 2 : dark ? 9 : 97),
+      panel: hsl(hue, panelSaturation, panelLightness),
+      ink: hsl(hue, 26, contrast ? 100 : dark ? 96 : 18),
+      muted: hsl(hue, 18, contrast ? 98 : dark ? 77 : 37),
+      line: hsl(hue, 23, contrast ? 72 : dark ? 29 : 89),
+      wash: hsl(hue, 28, contrast ? 17 : dark ? 21 : 94),
+      accent,
+      "accent-ink": dark ? "#111" : "#fff",
+    };
+    for (const [name, value] of Object.entries(tokens)) root.style.setProperty(`--${name}`, value);
+    updateRunKeys();
+    render();
+  }
+  theme.addEventListener("change", applyTheme);
+  palette.addEventListener("change", applyTheme);
+  columns.addEventListener("change", render);
+  spread.addEventListener("change", render);
+  colorScheme.addEventListener("change", applyTheme);
+  let resize;
+  window.addEventListener("resize", () => {
+    clearTimeout(resize);
+    resize = setTimeout(render, 100);
+  });
+  applyTheme();
+  poll();
+</script>
+</body>
+</html>

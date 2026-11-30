@@ -1,0 +1,49 @@
+dataset: cifar10
+model:
+  name: vit
+  conv_layers: 1
+  pooling: attention
+  dim: 256
+  depth: 7
+  heads: 4
+  mlp_dim: 512
+trainer:
+  epochs: 100
+  task: classification
+  batch_size: 128
+  loader:
+    eval_batch_size: 256
+    train_workers: 2
+    eval_workers: 2
+    train_transform:
+      crop_padding: 4
+      horizontal_flip: true
+      mean:
+      - 0.491373
+      - 0.482353
+      - 0.446667
+      std:
+      - 0.247059
+      - 0.243529
+      - 0.261569
+    eval_transform:
+      mean:
+      - 0.491373
+      - 0.482353
+      - 0.446667
+      std:
+      - 0.247059
+      - 0.243529
+      - 0.261569
+    validation_fraction: 0.1
+  optimizer:
+    lr: 0.0005
+    weight_decay: 0.05
+    name: adamw
+  scheduler:
+    name: cosine
+    warmup_steps: 1760
+    decay_steps: 35200
+    lr_floor: 0.01
+runtime:
+  run_dir: outputs/cifar10-cct

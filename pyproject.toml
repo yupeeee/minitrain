@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "minitrain"
+version = "26.11.30"
+description = "One recipe to train them all"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+    "filelock",
+    "matplotlib",
+    "numpy",
+    "Pillow",
+    "PyYAML",
+    "torch>=2.5",
+    "tqdm",
+]
+
+[project.optional-dependencies]
+fid = ["torchmetrics>=1.9", "torch-fidelity>=0.3"]
+
+[project.scripts]
+minitrain = "minitrain.cli:main"
+
+[tool.setuptools]
+include-package-data = false
+
+[tool.setuptools.packages.find]
+where = ["src"]
+namespaces = false
+
+[tool.setuptools.package-data]
+minitrain = ["py.typed"]
+"minitrain.recipes" = ["presets/classification/*.yaml", "presets/generation/*.yaml"]
+"minitrain.viewer" = ["index.html"]
+
+[tool.ruff.lint]
+extend-select = ["ANN", "D100", "D104", "I"]
+ignore = ["ANN401"]

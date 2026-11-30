@@ -1,0 +1,45 @@
+dataset: cifar10
+model:
+  name: unet
+  width: 64
+  channel_mult:
+  - 1
+  - 2
+  - 2
+  - 2
+  attention_levels:
+  - 1
+  attention_heads: 1
+  dropout: 0.1
+trainer:
+  epochs: 100
+  grad_clip: 1.0
+  ema_decay: 0.9999
+  task: generation
+  batch_size: 64
+  loader:
+    train_workers: 2
+    eval_workers: 2
+    train_transform:
+      horizontal_flip: true
+  optimizer:
+    lr: 0.0002
+    name: adam
+  task_options:
+    timesteps: 1000
+    beta_start: 0.0001
+    beta_end: 0.02
+    sampling:
+      shape:
+      - 3
+      - 32
+      - 32
+      method: ddim
+      steps: 50
+      every: 10
+      count: 8
+  scheduler:
+    name: warmup
+    warmup_steps: 5000
+runtime:
+  run_dir: outputs/cifar10-unet

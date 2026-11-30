@@ -1,0 +1,42 @@
+dataset: fashionmnist
+model:
+  name: unet
+  width: 32
+  channel_mult:
+  - 1
+  - 2
+  - 2
+  attention_levels:
+  - 1
+  attention_heads: 1
+trainer:
+  epochs: 30
+  grad_clip: 1.0
+  ema_decay: 0.998
+  task: generation
+  batch_size: 96
+  loader:
+    train_workers: 2
+    eval_workers: 2
+  optimizer:
+    lr: 0.0003
+    weight_decay: 0.01
+    name: adamw
+  task_options:
+    timesteps: 1000
+    sampling:
+      shape:
+      - 1
+      - 28
+      - 28
+      method: ddim
+      steps: 25
+      every: 5
+      count: 8
+  scheduler:
+    name: cosine
+    warmup_steps: 200
+    decay_steps: 18750
+    lr_floor: 0.1
+runtime:
+  run_dir: outputs/fashionmnist-unet

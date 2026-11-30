@@ -1,0 +1,31 @@
+dataset: mnist
+model:
+  name: unet
+  channel_mult:
+  - 1
+  - 2
+  - 2
+  attention_levels:
+  - 1
+  attention_heads: 1
+trainer:
+  epochs: 20
+  precision: auto
+  compile_model: false
+  grad_clip: 1.0
+  ema_decay: 0.999
+  task: generation
+  batch_size: 64
+  loader:
+    train_workers: 0
+    eval_workers: 0
+  optimizer:
+    lr: 0.0002
+    name: adamw
+  task_options:
+    timesteps: 1000
+  scheduler:
+    name: warmup
+    warmup_steps: 200
+runtime:
+  run_dir: outputs/mnist-diffusion

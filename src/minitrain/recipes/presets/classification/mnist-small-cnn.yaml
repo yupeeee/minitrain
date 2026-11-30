@@ -1,0 +1,21 @@
+dataset: mnist
+model:
+  name: small_cnn
+trainer:
+  epochs: 10
+  precision: auto
+  compile_model: false
+  task: classification
+  batch_size: 64
+  loader:
+    validation_fraction: 0.1
+    split_seed: 0
+    eval_batch_size: 256
+    train_workers: 0
+    eval_workers: 0
+  optimizer:
+    lr: 0.001
+    weight_decay: 0.0
+    name: adamw
+runtime:
+  run_dir: outputs/mnist-classifier

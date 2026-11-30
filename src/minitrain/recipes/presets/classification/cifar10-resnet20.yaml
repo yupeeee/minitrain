@@ -1,0 +1,29 @@
+dataset: cifar10
+model:
+  name: resnet
+trainer:
+  epochs: 20
+  precision: auto
+  compile_model: false
+  task: classification
+  batch_size: 128
+  loader:
+    validation_fraction: 0.1
+    split_seed: 0
+    eval_batch_size: 256
+    train_workers: 2
+    eval_workers: 2
+    train_transform:
+      crop_padding: 4
+      horizontal_flip: true
+  optimizer:
+    lr: 0.05
+    momentum: 0.9
+    weight_decay: 0.0005
+    name: sgd
+  scheduler:
+    name: step
+    step_size: 10
+    gamma: 0.1
+runtime:
+  run_dir: outputs/cifar10
